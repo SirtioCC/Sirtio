@@ -7,9 +7,8 @@ import { getTraderStats, getTraderPositions, getPositionsTrackingStart, resolveW
 import { getDisplayName, polymarketProfileUrl } from "@/lib/format";
 import { scoreTier, SCORE_TIER_CUTOFFS, MIN_POSITIONS_FOR_RANKING } from "@/lib/tiers";
 import { isIndexableTrader } from "@/lib/seo";
-import { connection } from "next/server";
-import LiveTraderView from "@/components/LiveTraderView";
-import { liveLookup, fetchProfile, FULL_WALLET_RE, type LiveLookupResult } from "@/lib/liveLookup";
+import { redirect } from "next/navigation";
+import { FULL_WALLET_RE } from "@/lib/liveLookup";
 // Was force-dynamic (fresh Supabase query on every single request) --
 // switched to a 5-minute revalidation window 2026-08-16 after this
 // hit Supabase's free-tier egress cap (115% of 5GB in one billing
@@ -23,6 +22,17 @@ import { liveLookup, fetchProfile, FULL_WALLET_RE, type LiveLookupResult } from 
 // serving cached HTML to almost all traffic instead of hitting
 // Supabase every time. See leaderboard/page.tsx for the same change.
 export const revalidate = 300;
+
+// Without this, Next.js renders a dynamic route on every request and
+// ignores revalidate above (fixed 2026-12-09: every trader page view was
+// a MISS with Cache-Control: no-store, 3-4s cold). An empty list means no
+// pages are built at deploy time; each one is built on its first visit,
+// then served from the cache and rebuilt in the background every 5 min.
+// Live lookups for untracked wallets need fresh data on every request, so
+// they live in their own dynamic route, app/live/[wallet]/page.tsx.
+export async function generateStaticParams() {
+  return [];
+}
 
 // scoreTier() now lives in lib/tiers.ts, shared with the leaderboard --
 // a trader's tier badge here has to match what they'd see for
@@ -165,18 +175,7 @@ export async function generateMetadata({ params }: TraderPageProps) {
   }
   const stats = await getTraderStats(wallet);
   if (!stats) {
-    // Live-lookup pages are thin, unsaved, and infinite in number --
-    // keep them out of Google's index so they can't dilute the real
-    // trader pages.
-    if (FULL_WALLET_RE.test(wallet)) {
-      // Polymarket username in the tab title when it has one (e.g.
-      // "GRIMDRIP: Live Sirtio Score"), wallet prefix otherwise.
-      const { username } = await fetchProfile(wallet);
-      return {
-        title: `${username ?? `${wallet.slice(0, 8)}...`}: Live Sirtio Score`,
-        robots: { index: false, follow: true },
-      };
-    }
+    // A full 0x address redirects to /live/[wallet], which sets its own metadata.
     return { title: "Trader Not Found" };
   }
   const name = getDisplayName(stats.username, stats.wallet);
@@ -255,45 +254,21 @@ export default async function TraderPage({
 
   if (noData || !stats) {
     // Not in the tracked pool. A full 0x address gets scored live from
-    // Polymarket's public API (nothing saved) -- see lib/liveLookup.ts.
-    // Only a username we don't know, or Polymarket being down, falls
-    // through to the dead-end message below.
-    let live: LiveLookupResult | null = null;
-    let liveFailed = false;
+    // Polymarket's public API in its own dynamic route (see
+    // app/live/[wallet]/page.tsx), so this cached route never calls
+    // connection(). redirect() throws, so nothing below runs for it.
     if (FULL_WALLET_RE.test(wallet)) {
-      // Opt live lookups out of this route's 5-minute ISR page cache.
-      // Without this, one failed lookup was cached as the "Polymarket did
-      // not respond" page for that wallet for 5 minutes, so "try again in
-      // a minute" could not work. Polymarket responses are still cached
-      // at the fetch layer (lib/liveLookup.ts, 200s only), so this does
-      // not add API load.
-      await connection();
-      try {
-        live = await liveLookup(wallet);
-      } catch (err) {
-        console.error("liveLookup failed", wallet, err);
-        liveFailed = true;
-      }
-    }
-    if (live) {
-      return (
-        <div className="min-h-screen">
-          <Nav />
-          <LiveTraderView result={live} />
-        </div>
-      );
+      redirect(`/live/${wallet}`);
     }
     return (
       <div className="min-h-screen">
         <Nav />
         <section className="max-w-3xl mx-auto px-6 py-20 text-center">
           <p className="font-[family-name:var(--font-display)] text-3xl text-parchment mb-4">
-            {liveFailed ? "Polymarket did not respond" : "No data for this wallet yet"}
+            No data for this wallet yet
           </p>
           <p className="text-body mb-8">
-            {liveFailed
-              ? "We could not get this wallet's positions from Polymarket just now. Try again in a minute."
-              : "Paste a full wallet address (0x followed by 40 characters) to score any Polymarket wallet live."}
+            Paste a full wallet address (0x followed by 40 characters) to score any Polymarket wallet live.
           </p>
           <Link href="/leaderboard" className="text-accent hover:underline">
             View the leaderboard --&gt;
