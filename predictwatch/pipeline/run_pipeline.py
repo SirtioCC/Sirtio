@@ -1114,6 +1114,23 @@ def run():
         except Exception as e:
             print(f"trader_realized_pnl_events retention cleanup failed: {e}")
 
+        # Rebuild the trader page's precomputed positions (2026-12-09) from
+        # the ledger, after the prune so the 30-day window is current. See
+        # refresh_trader_positions() in Supabase and getTraderPositions in
+        # site/lib/queries.ts. Small (~5 MB) and fully replaced each run.
+        try:
+            conn = get_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT refresh_trader_positions()")
+                conn.commit()
+            finally:
+                conn.close()
+            print("Refreshed trader_positions_display / trader_positions_summary")
+        except Exception as e:
+            print(f"trader positions refresh failed: {e}")
+            stage_failures.append("trader_positions")
+
         # Early warning for the 500 MB Supabase free-tier cap (2026-11-16).
         try:
             conn = get_connection()

@@ -339,6 +339,7 @@ export type TraderPosition = {
   window_total_pnl: number;
 };
 
+// Must match the 100 in refresh_trader_positions() (Supabase).
 export const POSITIONS_TABLE_LIMIT = 100;
 
 export const getTraderStats = cache(async (wallet: string): Promise<TraderDetail | null> => {
@@ -466,64 +467,33 @@ export const getTraderStats = cache(async (wallet: string): Promise<TraderDetail
  * position built from discrete realized trade/redeem events).
  */
 export async function getTraderPositions(wallet: string): Promise<TraderPosition[]> {
+  // Reads precomputed rows, 2026-12-09. The live per-position aggregation
+  // over trader_realized_pnl_events took up to 6s for top wallets (77k+
+  // ledger rows), so refresh_trader_positions() (called at the end of
+  // run_pipeline.py) now stores only what this page shows: the latest
+  // POSITIONS_TABLE_LIMIT positions plus the top 5 wins and losses per
+  // wallet, and a summary row with full-window totals. Same aggregation
+  // rules as before -- see the function in Supabase.
   return sql<TraderPosition[]>`
-    WITH per_position AS (
-      SELECT
-        condition_id,
-        MAX(market_title) AS market_title,
-        MAX(outcome) AS outcome,
-        SUM(avg_cost * size) / NULLIF(SUM(size), 0) AS avg_price,
-        SUM(realized_pnl) AS realized_pnl,
-        SUM(avg_cost * size) AS position_cost_basis,
-        MAX(closed_at) AS closed_at,
-        -- How this position actually finished, not how it started
-        -- closing: ordering the group's event_types by closed_at DESC
-        -- and taking the first picks whichever event zeroed out the
-        -- position last (e.g. a partial sell followed by a redeem of
-        -- the remainder reports as REDEEM, not TRADE_SELL).
-        (ARRAY_AGG(event_type ORDER BY closed_at DESC NULLS LAST))[1] AS event_type
-      FROM trader_realized_pnl_events
-      WHERE wallet = ${wallet}
-        AND closed_at IS NOT NULL
-        AND closed_at >= (NOW() - INTERVAL '30 days')
-      GROUP BY condition_id
-      HAVING SUM(realized_pnl) != 0
-    ),
-    -- Row cap, 2026-12-09: top wallets (e.g. xtxpleasecallme) have 20k+
-    -- positions in the 30-day window. Sending all of them made the page
-    -- load very slowly. Return only the latest 100 (the table) plus the
-    -- top 5 wins and top 5 losses (the Top 5 cards), with full-window
-    -- totals as window columns.
-    ranked AS (
-      SELECT
-        *,
-        ROW_NUMBER() OVER (ORDER BY closed_at DESC NULLS LAST, condition_id) AS rn_recent,
-        ROW_NUMBER() OVER (ORDER BY realized_pnl DESC) AS rn_win,
-        ROW_NUMBER() OVER (ORDER BY realized_pnl ASC) AS rn_loss,
-        COUNT(*) OVER () AS window_position_count,
-        SUM(realized_pnl) OVER () AS window_total_pnl
-      FROM per_position
-    )
     SELECT
-      condition_id,
-      market_title,
-      outcome,
-      avg_price,
+      d.condition_id,
+      d.market_title,
+      d.outcome,
+      d.avg_price,
       NULL::double precision AS cur_price,
       NULL::double precision AS total_bought,
-      realized_pnl,
-      CASE WHEN position_cost_basis > 0 THEN (realized_pnl / position_cost_basis) * 100 END AS percent_return_approx,
-      closed_at,
+      d.realized_pnl,
+      d.percent_return_approx,
+      d.closed_at,
       NULL::text AS end_date,
-      event_type,
-      rn_recent <= ${POSITIONS_TABLE_LIMIT} AS is_recent,
-      window_position_count::int AS window_position_count,
-      window_total_pnl::double precision AS window_total_pnl
-    FROM ranked
-    WHERE rn_recent <= ${POSITIONS_TABLE_LIMIT}
-       OR (rn_win <= 5 AND realized_pnl > 0)
-       OR (rn_loss <= 5 AND realized_pnl < 0)
-    ORDER BY closed_at DESC NULLS LAST
+      d.event_type,
+      d.is_recent,
+      s.window_position_count,
+      s.window_total_pnl
+    FROM trader_positions_display d
+    JOIN trader_positions_summary s ON s.wallet = d.wallet
+    WHERE d.wallet = ${wallet}
+    ORDER BY d.closed_at DESC NULLS LAST
   `;
 }
 
