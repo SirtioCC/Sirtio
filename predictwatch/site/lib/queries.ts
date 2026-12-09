@@ -329,7 +329,17 @@ export type TraderPosition = {
   // finally finished, not how it started closing. TRADE_BUY/SPLIT never
   // appear: those open a position, they don't close one.
   event_type: string | null;
+  // Added 2026-12-09 (trader-page row cap). getTraderPositions returns
+  // only the latest POSITIONS_TABLE_LIMIT positions plus the top 5 wins
+  // and top 5 losses for the window. is_recent marks the rows that go in
+  // the All Positions table. window_* carry full-window totals, so the
+  // score breakdown text stays correct when most rows are not returned.
+  is_recent: boolean;
+  window_position_count: number;
+  window_total_pnl: number;
 };
+
+export const POSITIONS_TABLE_LIMIT = 100;
 
 export const getTraderStats = cache(async (wallet: string): Promise<TraderDetail | null> => {
   // Resolves ANY wallet Sirtio has ever seen, not just ones on Polymarket's
@@ -478,6 +488,21 @@ export async function getTraderPositions(wallet: string): Promise<TraderPosition
         AND closed_at >= (NOW() - INTERVAL '30 days')
       GROUP BY condition_id
       HAVING SUM(realized_pnl) != 0
+    ),
+    -- Row cap, 2026-12-09: top wallets (e.g. xtxpleasecallme) have 20k+
+    -- positions in the 30-day window. Sending all of them made the page
+    -- load very slowly. Return only the latest 100 (the table) plus the
+    -- top 5 wins and top 5 losses (the Top 5 cards), with full-window
+    -- totals as window columns.
+    ranked AS (
+      SELECT
+        *,
+        ROW_NUMBER() OVER (ORDER BY closed_at DESC NULLS LAST, condition_id) AS rn_recent,
+        ROW_NUMBER() OVER (ORDER BY realized_pnl DESC) AS rn_win,
+        ROW_NUMBER() OVER (ORDER BY realized_pnl ASC) AS rn_loss,
+        COUNT(*) OVER () AS window_position_count,
+        SUM(realized_pnl) OVER () AS window_total_pnl
+      FROM per_position
     )
     SELECT
       condition_id,
@@ -490,8 +515,14 @@ export async function getTraderPositions(wallet: string): Promise<TraderPosition
       CASE WHEN position_cost_basis > 0 THEN (realized_pnl / position_cost_basis) * 100 END AS percent_return_approx,
       closed_at,
       NULL::text AS end_date,
-      event_type
-    FROM per_position
+      event_type,
+      rn_recent <= ${POSITIONS_TABLE_LIMIT} AS is_recent,
+      window_position_count::int AS window_position_count,
+      window_total_pnl::double precision AS window_total_pnl
+    FROM ranked
+    WHERE rn_recent <= ${POSITIONS_TABLE_LIMIT}
+       OR (rn_win <= 5 AND realized_pnl > 0)
+       OR (rn_loss <= 5 AND realized_pnl < 0)
     ORDER BY closed_at DESC NULLS LAST
   `;
 }

@@ -3,7 +3,7 @@ import Nav from "@/components/Nav";
 import CopyableWallet from "@/components/CopyableWallet";
 import FollowButton from "@/components/FollowButton";
 import PositionsList from "@/components/PositionsList";
-import { getTraderStats, getTraderPositions, getPositionsTrackingStart, resolveWallet, type TraderPosition } from "@/lib/queries";
+import { getTraderStats, getTraderPositions, getPositionsTrackingStart, resolveWallet, POSITIONS_TABLE_LIMIT, type TraderPosition } from "@/lib/queries";
 import { getDisplayName, polymarketProfileUrl } from "@/lib/format";
 import { scoreTier, SCORE_TIER_CUTOFFS, MIN_POSITIONS_FOR_RANKING } from "@/lib/tiers";
 import { isIndexableTrader } from "@/lib/seo";
@@ -128,7 +128,8 @@ function scoreBreakdownDetail(positions: TraderPosition[]): string | null {
   const sorted = [...withPnl].sort((a, b) => b.realized_pnl! - a.realized_pnl!);
   const bestWin = sorted[0].realized_pnl! > 0 ? sorted[0] : null;
   const worstLoss = sorted[sorted.length - 1].realized_pnl! < 0 ? sorted[sorted.length - 1] : null;
-  const totalPnl = withPnl.reduce((sum, p) => sum + p.realized_pnl!, 0);
+  // Full-window total from SQL: positions holds only a capped subset.
+  const totalPnl = Number(positions[0].window_total_pnl ?? 0);
   const bestWinShare = bestWin && totalPnl > 0 ? bestWin.realized_pnl! / totalPnl : null;
 
   const parts: string[] = [];
@@ -593,6 +594,12 @@ export default async function TraderPage({
           <h2 className="font-[family-name:var(--font-display)] text-2xl text-parchment mb-6">
             All Positions ({positionsWindowLabel(trackingStartedAt)})
           </h2>
+          {stats.is_tracked && positions.length > 0 && positions[0].window_position_count > POSITIONS_TABLE_LIMIT && (
+            <p className="text-sm text-body mb-4">
+              Showing the {POSITIONS_TABLE_LIMIT} most recent of{" "}
+              {positions[0].window_position_count.toLocaleString()} resolved positions in this window.
+            </p>
+          )}
           {/*
             is_tracked === false, added 2026-08-25: this wallet is outside
             Sirtio's own top-100-by-score AND has no followers, so the
@@ -619,7 +626,7 @@ export default async function TraderPage({
           ) : positions.length === 0 ? (
             <p className="text-sm text-body">No positions resolved in the last 30 days for this wallet.</p>
           ) : (
-            <PositionsList positions={positions} />
+            <PositionsList positions={positions.filter((p) => p.is_recent)} />
           )}
         </div>
       </section>
