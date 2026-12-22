@@ -31,7 +31,7 @@ export default async function Home() {
       <MarginTicker />
 
       <section className="max-w-6xl mx-auto px-6 pt-20 pb-16">
-        <div className="grid lg:grid-cols-[1fr_320px] gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-12 items-start">
           <div>
             <p className="font-mono text-xs uppercase tracking-widest text-accent mb-6">
               Polymarket
@@ -184,7 +184,7 @@ export default async function Home() {
             Each profile lists the trader&apos;s resolved positions, realized
             PnL, and score history.
           </p>
-          <ol className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
             {topTraders.map((t, i) => (
               <li
                 key={t.wallet}

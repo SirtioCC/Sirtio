@@ -71,7 +71,7 @@ export default async function FollowingPage() {
                 className="grid grid-cols-[1fr_60px_90px] sm:grid-cols-[1fr_130px_150px_140px] items-center gap-3 sm:gap-6 py-4 border-b border-hairline"
               >
                 <Link href={`/trader/${t.wallet}`}
-                  className="text-parchment hover:text-accent transition-colors"
+                  className="min-w-0 truncate text-parchment hover:text-accent transition-colors"
                 >
                   {t.username || `${t.wallet.slice(0, 8)}...${t.wallet.slice(-6)}`}
                 </Link>

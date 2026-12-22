@@ -344,9 +344,9 @@ export default async function TraderPage({
         </Link>
 
         <div className="mt-6 flex items-start justify-between gap-8 flex-wrap">
-          <div>
-            <div className="flex items-center gap-4 mb-2">
-              <h1 className="font-[family-name:var(--font-title)] font-bold text-4xl text-parchment">
+          <div className="min-w-0 max-w-full">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
+              <h1 className="min-w-0 [overflow-wrap:anywhere] font-[family-name:var(--font-title)] font-bold text-4xl text-parchment">
                 {getDisplayName(stats.username, stats.wallet)}
               </h1>
               <FollowButton wallet={stats.wallet} />

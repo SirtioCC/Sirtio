@@ -113,7 +113,7 @@ export default async function LeaderboardPage() {
           </p>
         ) : (
           <div className="bg-surface rounded-lg px-4 sm:px-6 pt-2">
-            <div className="grid grid-cols-[28px_1fr_90px] sm:grid-cols-[40px_340px_1fr_90px_1fr] gap-3 sm:gap-6 pb-3 border-b border-hairline text-xs uppercase tracking-wide text-muted">
+            <div className="grid grid-cols-[28px_1fr_90px] sm:grid-cols-[40px_minmax(0,340px)_1fr_90px_1fr] gap-3 sm:gap-6 pb-3 border-b border-hairline text-xs uppercase tracking-wide text-muted">
               <span>#</span>
               <span>Trader</span>
               <span className="text-center">Sirtio Score</span>
@@ -122,7 +122,7 @@ export default async function LeaderboardPage() {
             </div>
             {scoredTraders.map((t, i) => (
               <div key={t.wallet}
-                className="grid grid-cols-[28px_1fr_90px] sm:grid-cols-[40px_340px_1fr_90px_1fr] items-center gap-3 sm:gap-6 py-4 border-b border-hairline"
+                className="grid grid-cols-[28px_1fr_90px] sm:grid-cols-[40px_minmax(0,340px)_1fr_90px_1fr] items-center gap-3 sm:gap-6 py-4 border-b border-hairline"
               >
                 <span className="font-mono text-muted text-sm">
                   {String(i + 1).padStart(2, "0")}
